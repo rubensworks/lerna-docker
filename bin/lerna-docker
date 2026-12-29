@@ -50,15 +50,25 @@ else
     NPM_REGISTRY="http://127.0.0.1:4873/"
 fi
 
-# Restart the temporary npm registry, but now add an uplink to npm
+# Restart the temporary npm registry, but now add an uplink to npm.
+# Packages of this repo get no uplink, so their newer releases on npm can't replace the versions published above.
 kill -9 $REGISTRY_PID
-verdaccio --config $tool_dir/verdaccio-config-uplink.yaml &
+UPLINK_CONFIG=/tmp/verdaccio/config-uplink.yaml
+{
+    sed '/^packages:/q' $tool_dir/verdaccio-config-uplink.yaml
+    npx lerna list --json | node -e '
+        for (const { name } of JSON.parse(require("fs").readFileSync(0, "utf8"))) {
+            console.log(`  "${name}":\n    access: $all\n    publish: $authenticated`);
+        }'
+    sed '1,/^packages:/d' $tool_dir/verdaccio-config-uplink.yaml
+} > $UPLINK_CONFIG
+verdaccio --config $UPLINK_CONFIG &
 sleep 1
 REGISTRY_PID=$!
 function finish {
     # Stop and clean npm registry
     kill -9 $REGISTRY_PID
-    rm -r /tmp/verdaccio/storage
+    rm -r /tmp/verdaccio/storage $UPLINK_CONFIG
 }
 trap finish EXIT
 
